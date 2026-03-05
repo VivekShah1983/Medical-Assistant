@@ -1,12 +1,14 @@
 # apps/gradio_app.py
 
 import gradio as gr
+import whisper
 from src.agents import Care_Orchastrator_Agent
 
 # -------------------------------
 # Agent placeholder
 # -------------------------------
 agent = None
+model = None
 
 # -------------------------------
 # Utility functions
@@ -19,15 +21,12 @@ def clear_output():
     agent.clear_chat()
     return []
 
-def transcribe(audio_path):
-    """
-    Dummy transcription function.
-    Replace with your actual audio-to-text logic.
-    """
-    if not audio_path:
+def transcribe(audio):
+    if audio is None:
         return ""
-    # For example: call your ASR model here
-    return "Transcribed text from audio"
+    result = model.transcribe(audio)
+    print(result)
+    return result["text"].strip()
 
 # -------------------------------
 # Chat flow
@@ -133,7 +132,8 @@ with gr.Blocks() as demo:
 # Launch
 # -------------------------------
 def main():
-    global agent, demo
+    global agent, demo, model
+    model = whisper.load_model("base")
     agent = Care_Orchastrator_Agent()
     demo.launch(
         debug=True,

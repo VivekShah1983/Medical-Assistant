@@ -52,7 +52,7 @@ class Care_Orchastrator_Agent:
         if self.thread_id:
             self.checkpointer.delete_thread(self.thread_id)
             self.last_disease_diag_output=None
-            self.disease_diag_agent.clear_chat(self.thread_id)
+            self.clinical_reasonal_agent.clear_chat(self.thread_id)
         else:
             print("No active thread to clear.")
 
