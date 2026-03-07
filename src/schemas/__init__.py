@@ -1,1 +1,1 @@
-from .symptom_model import NormalizedSymptoms
+from .symptom_model import *

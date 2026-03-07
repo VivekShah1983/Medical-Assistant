@@ -1,3 +1,4 @@
+from src.schemas.symptom_model import AdviceModel, OrchastratorResponse, SymptomExplorerToolResponse
 from src.agents.clinical_reasoner import Clinical_Reasoner_Agent
 from src.agents.care_advisor import Care_Advisor_Agent
 from src.agents.symptom_explorer import Symptom_Explorer_Agent
@@ -30,12 +31,12 @@ class Care_Orchastrator_Agent:
             return resp
 
         @tool(description="""This tool determine which follow up question should be asked to the use for better analysing the symptoms""")
-        def symptom_explorer_tool() -> dict:
+        def symptom_explorer_tool() -> SymptomExplorerToolResponse:
             resp =  self.symptom_explorer_agent.invoke(self.last_disease_diag_output["diseases"], self.last_disease_diag_output["normalized_symptoms"])
-            return {"state":"FOLLOWUP_ASKED","resp":resp}
+            return SymptomExplorerToolResponse(state="FOLLOWUP_ASKED", resp=resp.question)
 
         @tool(description="This tool takes disease name and return description of the disease and list of precautions")
-        def care_advisor_tool(disease: str, present_symptoms: list[str]) -> dict:
+        def care_advisor_tool(disease: str, present_symptoms: list[str]) -> AdviceModel:
             return self.care_advisor_agent.invoke(disease, present_symptoms)
 
         # Now reference the decorated tools
@@ -44,7 +45,8 @@ class Care_Orchastrator_Agent:
         tool_info = [t.name + ": " + t.description for t in tools]
         self.orchestrator = create_agent(
             self.llm, tools=tools, checkpointer=self.checkpointer,
-            system_prompt=get_orchastrator_prompt(tool_info)
+            system_prompt=get_orchastrator_prompt(tool_info),
+                response_format=OrchastratorResponse  # Enforce JSON output from the agent
         )
         self.tools = tools  # Optional: store for later use
 
@@ -53,6 +55,7 @@ class Care_Orchastrator_Agent:
             self.checkpointer.delete_thread(self.thread_id)
             self.last_disease_diag_output=None
             self.clinical_reasonal_agent.clear_chat(self.thread_id)
+            self.symptom_explorer_agent.clear_chat(self.thread_id)
         else:
             print("No active thread to clear.")
 
@@ -63,14 +66,23 @@ class Care_Orchastrator_Agent:
         if(self.thread_id is None):
            self.thread_id = str(uuid.uuid4()) # Assign a new thread_id if not already set
         print( "agent recursion limit is " ,agent_recursion_limit)
-        response = self.orchestrator.invoke(
-            {"messages": [HumanMessage(content=query)]},
-            config={
-                "configurable": {"thread_id": self.thread_id},
-                "recursion_limit": agent_recursion_limit
-            }
+        response = None
+        try:
+            response = self.orchestrator.invoke(
+                {"messages": [HumanMessage(content=query)]},
+                config={
+                    "configurable": {"thread_id": self.thread_id},
+                    "recursion_limit": agent_recursion_limit
+                }
         )
-        resp = response["messages"][-1].content
+        except Exception as e:
+            print("Error during agent invocation:", e)
+
+        resp=None
+        if response is not None and response.get("structured_response"):
+           resp = response["structured_response"]
+        else:
+           resp = response["messages"][-1].content
         resp_type,resp = self.parse_agent_output(resp)
 
         # clear the chat since we have concluded the disease
@@ -79,23 +91,26 @@ class Care_Orchastrator_Agent:
 
         return resp
 
-    def parse_agent_output(self,output: str):
-      try:
+    def parse_agent_output(self,output: OrchastratorResponse):
+    #   try:
         ret = []
-        data = json.loads(output)
-        if isinstance(data, dict):
+        # data = json.loads(output)
+        print("Agent output is ",output)
+        if(isinstance(output.response,AdviceModel)):
+            data:AdviceModel = output.response
             ret.append("Your most likely disease is as below:")
-            ret.append(f"Disease: {data.get("disease","")}")
-            ret.append(data.get("disease_desc",""))
+            ret.append(f"Disease: {data.disease}")
+            ret.append(data.disease_desc)
             ret.append("\n")
-            ret.append(f"Severity: {data.get("severity_level","")}")
+            ret.append(f"Severity: {data.severity_level}")
             ret.append("\n")
             ret.append("Precautions:")
-            for p in data.get("precautions",[]):
+            for p in data.precautions:
               ret.append(f"-{p}")
 
             return "final","\n".join(ret)
+        elif(isinstance(output.response, SymptomExplorerToolResponse)):
+            data:SymptomExplorerToolResponse = output.response
+            return "followup",data.resp
         else:
-            return "other", data
-      except json.JSONDecodeError:
-        return "followup",output
+            return "other", output.response.message

@@ -1,10 +1,12 @@
+from src.schemas.symptom_model import AdviceModel
+
 from ..providers.data_provider import DataProvider
 import pandas as pd
 from ..config import *
 # Final_Description_Precautions_Agent
 class Care_Advisor_Agent:
 
-  def invoke(self,disease:str,present_symptoms:list[str]):
+  def invoke(self,disease:str,present_symptoms:list[str])->AdviceModel:
     precautions_result = DataProvider.load_symptom_precaution()
     disease_desc_df = DataProvider.load_symptom_description()
     severity_level = self.assess_risk(present_symptoms)
@@ -17,12 +19,7 @@ class Care_Advisor_Agent:
               if col.startswith("Precaution") and pd.notna(row[col]):
                   precautions.append(row[col])
     # resp= self.agent.invoke({"messages":[HumanMessage(content=",".join(precautions))]})
-    return{
-        "disease":disease,
-        "disease_desc":disease_desc,
-        "severity_level":severity_level,
-        "precautions":precautions
-    }
+    return AdviceModel(disease=disease,disease_desc=disease_desc,severity_level=severity_level,precautions=precautions)
 
   def assess_risk(self,present_symptoms:list[str]):
     # Get severity info from data frame
